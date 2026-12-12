@@ -300,7 +300,7 @@ func (bm *BackupManager) estimateSample(workingDir string, excludes []string, sa
 		sampleSize = 100 * 1024 * 1024
 	}
 	excludeFlags := BuildTarExcludeFlags(excludes)
-	tarCmd := fmt.Sprintf(`tar -cf - %s -C %s . | head -c %d | gzip -c`,
+	tarCmd := fmt.Sprintf(`tar -cf - --ignore-failed-read %s -C %s . | head -c %d | gzip -c`,
 		excludeFlags, shellEscape(workingDir), sampleSize)
 
 	counter := &countingWriter{}
@@ -333,7 +333,7 @@ func (bm *BackupManager) estimateSample(workingDir string, excludes []string, sa
 
 func (bm *BackupManager) estimateAccurate(workingDir string, excludes []string) (int64, error) {
 	excludeFlags := BuildTarExcludeFlags(excludes)
-	tarCmd := fmt.Sprintf(`tar -czf - %s -C %s .`, excludeFlags, shellEscape(workingDir))
+	tarCmd := fmt.Sprintf(`tar -czf - --ignore-failed-read %s -C %s .`, excludeFlags, shellEscape(workingDir))
 
 	counter := &countingWriter{}
 	cmd := exec.Command("bash", "-lc", tarCmd)

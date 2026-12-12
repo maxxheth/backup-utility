@@ -672,10 +672,13 @@ func (bm *BackupManager) ResolveTargetPrefix(target TargetInfo) string {
 	return strings.Join(parts, "/") + "/"
 }
 
-// BuildTarStreamCommand constructs the shell command for creating a compressed tar stream to stdout
+// BuildTarStreamCommand constructs the shell command for creating a compressed tar stream to stdout.
+// --ignore-failed-read makes an unreadable file (for example one owned by a Docker container) a
+// warning instead of a failure, so one file cannot void the archive of a whole target; the files
+// skipped this way are reported by unreadableFiles.
 func BuildTarStreamCommand(workingDir, overlayDir string, excludes []string) string {
 	excludeFlags := BuildTarExcludeFlags(excludes)
-	cmd := fmt.Sprintf(`tar -czf - --warning=no-file-changed %s -C %s .`, excludeFlags, shellEscape(workingDir))
+	cmd := fmt.Sprintf(`tar -czf - --warning=no-file-changed --ignore-failed-read %s -C %s .`, excludeFlags, shellEscape(workingDir))
 	if overlayDir != "" {
 		cmd += fmt.Sprintf(` -C %s .`, shellEscape(overlayDir))
 	}
@@ -732,7 +735,27 @@ func (bm *BackupManager) streamBackupToS3(workingDir, overlayDir, objectName str
 		}
 	}
 
+	if skipped := unreadableFiles(stderr.String()); len(skipped) > 0 {
+		fmt.Printf("⚠️  Warning: %d unreadable file(s) were left out of this archive:\n", len(skipped))
+		for _, line := range skipped {
+			fmt.Printf("   - %s\n", line)
+		}
+	}
+
 	sizeMB := float64(info.Size) / (1024 * 1024)
 	fmt.Printf("✓ Successfully uploaded to Hetzner S3: s3://%s/%s (%.2f MB)\n", bm.s3Config.Bucket, objectName, sizeMB)
 	return info.Size, nil
+}
+
+// unreadableFiles returns the tar warnings for files that could not be read and were left out
+// of the archive (reported, not fatal, under --ignore-failed-read).
+func unreadableFiles(stderr string) []string {
+	var skipped []string
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.Contains(line, "Warning: Cannot ") || strings.Contains(line, ": Cannot open: ") {
+			skipped = append(skipped, strings.TrimPrefix(line, "tar: "))
+		}
+	}
+	return skipped
 }
